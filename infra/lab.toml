@@ -1,0 +1,82 @@
+# Lab topology: the single source of truth for names, addresses and ports.
+# Nothing secret belongs here. Host paths and credentials go in .env.
+
+[network]
+intnet = "hpsoc-isolated"
+subnet = "10.66.10.0/24"
+# Must never overlap or be used: first lab LAN, VirtualBox host-only, VirtualBox NAT default.
+forbidden_cidrs = ["10.10.20.0/24", "192.168.56.0/24", "10.0.2.0/24"]
+# Internal networks that belong to the first lab.
+forbidden_intnets = ["intnet", "soclab-lan"]
+# VMs the build must never touch.
+protected_vms = ["soc-siem01", "corp-lnx01", "corp-ws01"]
+
+[ports]
+ssh_public = 22
+telnet_public = 23
+http_public = 80
+cowrie_ssh = 2222
+cowrie_telnet = 2223
+http_honeypot = 8080
+wazuh_agent = 1514
+wazuh_enroll = 1515
+
+[template]
+name = "hpsoc-template"
+ostype = "Ubuntu_64"
+cpus = 2
+memory_mb = 2048
+disk_mb = 25600
+snapshot = "offline-cache-ready"
+
+[clones.wazuh]
+name = "hpsoc-wazuh"
+cpus = 2
+memory_mb = 4096
+ip = "10.66.10.10"
+
+[clones.honeypot]
+name = "hpsoc-honeypot"
+cpus = 1
+memory_mb = 1536
+ip = "10.66.10.20"
+
+[clones.attacker]
+name = "hpsoc-attacker"
+cpus = 1
+memory_mb = 1024
+ip = "10.66.10.50"
+# Simulated attacker identities (each scenario binds its own source address).
+alias_first = "10.66.10.101"
+alias_last = "10.66.10.120"
+# Extra identity used to prove the responder never blocks an allow-listed IP.
+allowlist_test_ip = "10.66.10.100"
+
+[honeypot]
+# Hostname Cowrie shows to attackers (fake; not a real host).
+fake_hostname = "srv-files01"
+# Fake Cowrie account. Its password is generated during the build into
+# state/honeypot_fake_account.txt (git-ignored), never written here.
+fake_account_user = "deploy"
+
+[attacksim]
+# Seconds between attempts inside a scenario, and between scenarios.
+pace_s = 1.0
+gap_s = 15.0
+
+[response]
+# Phase 4. Alerts at or above this level are considered for blocking.
+min_level = 10
+# Block time in seconds, used by the responder and by the honeypot's nftables timeout.
+# Short on purpose in this lab so the live test can watch a block expire.
+block_seconds = 120
+max_blocks = 50
+# Wazuh <command> name; Wazuh lists it in ar.conf as "<name>0" (timeout_allowed no).
+ar_command = "hpsoc-nft-block"
+# No management address exists on hpsoc-isolated (MGMT_IP in .env is empty). When MGMT_IP is
+# empty this unused lab address stands in for it, so the "management address is never
+# blocked" path is tested live. No VM uses it.
+mgmt_standin_ip = "10.66.10.5"
+# Live block test: block this attacker identity; this other one must stay reachable.
+block_test_ip = "10.66.10.101"
+control_ip = "10.66.10.102"

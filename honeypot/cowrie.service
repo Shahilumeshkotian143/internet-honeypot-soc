@@ -1,0 +1,22 @@
+[Unit]
+Description=Cowrie SSH/Telnet honeypot (hpsoc)
+After=network-online.target nftables.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cowrie
+Group=cowrie
+WorkingDirectory=/opt/cowrie
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/cowrie/venv/bin/twistd --umask=0022 --nodaemon --pidfile= -l - cowrie
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/cowrie/var
+
+[Install]
+WantedBy=multi-user.target

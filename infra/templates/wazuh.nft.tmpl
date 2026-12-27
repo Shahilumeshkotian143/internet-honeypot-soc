@@ -1,0 +1,36 @@
+#!/usr/sbin/nft -f
+# hpsoc-wazuh firewall: rendered from infra/templates/wazuh.nft.tmpl. Do not edit on the VM.
+# Inbound: only the honeypot's agent on 1514/1515. Outbound: replies only (+ ping inside the lab).
+flush ruleset
+
+define LAB_NET = @@SUBNET@@
+define HONEYPOT = @@HONEYPOT_IP@@
+
+table inet hpsoc {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        iifname "lo" accept
+        meta nfproto ipv6 drop
+        ct state invalid drop
+        ct state established,related accept
+        ip saddr != $LAB_NET drop
+        ip saddr $HONEYPOT tcp dport { @@WAZUH_AGENT@@, @@WAZUH_ENROLL@@ } accept
+        icmp type echo-request limit rate 10/second accept
+        limit rate 10/second log prefix "HPSOC-MGR-IN-DROP " level info
+        drop
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+
+    chain output {
+        type filter hook output priority filter; policy drop;
+        oifname "lo" accept
+        meta nfproto ipv6 drop
+        ct state established,related accept
+        ip daddr $LAB_NET icmp type echo-request accept
+        limit rate 10/second log prefix "HPSOC-MGR-OUT-DROP " level warn
+        drop
+    }
+}

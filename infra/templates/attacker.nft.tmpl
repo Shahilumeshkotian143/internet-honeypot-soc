@@ -1,0 +1,32 @@
+#!/usr/sbin/nft -f
+# hpsoc-attacker firewall: rendered from infra/templates/attacker.nft.tmpl. Do not edit on the VM.
+# Outbound: ONLY the honeypot. The attacker cannot reach the manager or anything else.
+flush ruleset
+
+define HONEYPOT = @@HONEYPOT_IP@@
+
+table inet hpsoc {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        iifname "lo" accept
+        meta nfproto ipv6 drop
+        ct state invalid drop
+        ct state established,related accept
+        limit rate 10/second log prefix "HPSOC-ATK-IN-DROP " level info
+        drop
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+
+    chain output {
+        type filter hook output priority filter; policy drop;
+        oifname "lo" accept
+        meta nfproto ipv6 drop
+        ct state established,related accept
+        ip daddr $HONEYPOT accept
+        limit rate 10/second log prefix "HPSOC-ATK-OUT-DROP " level warn
+        drop
+    }
+}

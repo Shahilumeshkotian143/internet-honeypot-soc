@@ -1,0 +1,52 @@
+#!/usr/sbin/nft -f
+# hpsoc-honeypot firewall: rendered from infra/templates/honeypot.nft.tmpl. Do not edit on the VM.
+# Inbound: only the lab subnet, only the honeypot ports (22/23/80 redirected to Cowrie/HTTP pot).
+# Outbound: ONLY the Wazuh manager on agent/enrollment ports. DNS, NTP and everything else is dropped.
+flush ruleset
+
+define LAB_NET = @@SUBNET@@
+define MANAGER = @@MANAGER_IP@@
+
+table inet hpsoc {
+    # Filled by the active-response script (Phase 4). Entries expire on their own.
+    set blocklist {
+        type ipv4_addr
+        flags timeout
+    }
+
+    chain prerouting {
+        type nat hook prerouting priority dstnat; policy accept;
+        tcp dport @@SSH_PUBLIC@@ redirect to :@@COWRIE_SSH@@
+        tcp dport @@TELNET_PUBLIC@@ redirect to :@@COWRIE_TELNET@@
+        tcp dport @@HTTP_PUBLIC@@ redirect to :@@HTTP_HONEYPOT@@
+    }
+
+    chain input {
+        type filter hook input priority filter; policy drop;
+        iifname "lo" accept
+        meta nfproto ipv6 drop
+        ip saddr @blocklist drop
+        ct state invalid drop
+        ct state established,related accept
+        ip saddr != $LAB_NET drop
+        icmp type echo-request limit rate 10/second accept
+        tcp dport { @@COWRIE_SSH@@, @@COWRIE_TELNET@@, @@HTTP_HONEYPOT@@ } accept
+        # New TCP connections to any other port: logged for the scan-burst detection, then dropped.
+        tcp flags & (fin | syn | rst | ack) == syn limit rate 200/second log prefix "HPSOC-SCAN " level info
+        drop
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+
+    chain output {
+        type filter hook output priority filter; policy drop;
+        oifname "lo" accept
+        meta nfproto ipv6 drop
+        ct state established,related accept
+        ip daddr $MANAGER tcp dport { @@WAZUH_AGENT@@, @@WAZUH_ENROLL@@ } accept
+        limit rate 10/second log prefix "HPSOC-EGRESS-DROP " level warn
+        drop
+    }
+}

@@ -1,0 +1,15 @@
+# @@HOSTNAME@@: rendered from infra/templates/netplan.yaml.tmpl. Do not edit on the VM.
+# Isolated lab network: static address(es) only. No gateway, no routes, no DNS, no DHCP.
+network:
+  version: 2
+  renderer: networkd
+  ethernets:
+    hpsoc0:
+      match:
+        name: "en*"
+      dhcp4: false
+      dhcp6: false
+      accept-ra: false
+      link-local: []
+      addresses:
+@@ADDRESSES@@

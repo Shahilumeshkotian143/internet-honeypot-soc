@@ -1,0 +1,79 @@
+# ---- Secrets: only .env.example is ever committed ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx
+id_rsa*
+id_ed25519*
+id_ecdsa*
+authd.pass
+client.keys
+secrets/
+
+# ---- Logs and captured honeypot data (raw, never committed) ----
+*.log
+*.log.*
+*.jsonl
+*.pcap
+*.pcapng
+cowrie.json*
+tty/
+downloads/
+captures/
+
+# Generated data folders: keep the folder, ignore the contents
+data/*
+!data/.gitkeep
+runs/*
+!runs/.gitkeep
+
+# ---- State files ----
+*.tfstate
+*.tfstate.*
+.terraform/
+*.state
+state/
+
+# ---- VM images, ISOs and offline package caches (never in the repo) ----
+*.iso
+*.ova
+*.ovf
+*.vdi
+*.vmdk
+*.vhd
+*.vhdx
+*.vbox
+*.vbox-prev
+*.sav
+*.deb
+*.whl
+offline-cache/
+
+# ---- Python / tooling ----
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest_tmp/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# ---- OS / editor ----
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# ---- Local working files: build log, AI-tool files, lab state, Windows event logs ----
+PROGRESS.md
+CLAUDE.md
+.claude
+.labstate
+*.evtx

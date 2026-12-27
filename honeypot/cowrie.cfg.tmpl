@@ -1,0 +1,30 @@
+# Cowrie 3.1.13 settings for hpsoc-honeypot. Rendered from honeypot/cowrie.cfg.tmpl.
+# Only overrides; everything else comes from the cowrie.cfg.dist inside the wheel.
+# Working directory: /opt/cowrie (relative paths below are relative to it).
+
+[honeypot]
+hostname = @@FAKE_HOSTNAME@@
+log_path = var/log/cowrie
+state_path = var/lib/cowrie
+download_path = ${honeypot:state_path}/downloads
+ttylog = true
+ttylog_path = ${honeypot:state_path}/tty
+auth_class = UserDB
+timezone = UTC
+# No outbound fetches from emulated commands are possible anyway (nftables egress drop).
+
+[ssh]
+enabled = true
+listen_endpoints = tcp:@@COWRIE_SSH@@:interface=0.0.0.0
+
+[telnet]
+enabled = true
+listen_endpoints = tcp:@@COWRIE_TELNET@@:interface=0.0.0.0
+
+[output_jsonlog]
+enabled = true
+logfile = ${honeypot:log_path}/cowrie.json
+epoch_timestamp = false
+
+[output_textlog]
+enabled = false

@@ -1,0 +1,21 @@
+[Unit]
+Description=HTTP honeypot (hpsoc, stdlib only)
+After=network-online.target nftables.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+LogsDirectory=hpsoc-httppot
+LogsDirectoryMode=0755
+UMask=0022
+ExecStart=/usr/bin/python3 /opt/hpsoc-httppot/httppot.py --bind 0.0.0.0 --port @@HTTP_HONEYPOT@@ --log /var/log/hpsoc-httppot/http.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

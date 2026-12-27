@@ -1,0 +1,4 @@
+# Host-side dev tools, installed into .venv (Python 3.14.4 on the build PC).
+# Pinned to the versions installed on 2026-12-27.
+pytest==9.2.0
+ruff==0.17.8

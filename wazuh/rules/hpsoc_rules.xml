@@ -1,0 +1,210 @@
+<!--
+  internet-honeypot-soc: custom Wazuh rules (IDs 100100-100208).
+  Installed on hpsoc-wazuh as /var/ossec/etc/rules/hpsoc_rules.xml.
+
+  Inputs (all JSON lines read by the honeypot's Wazuh agent, decoded by Wazuh's built-in
+  JSON decoder):
+    - Cowrie   /opt/cowrie/var/log/cowrie/cowrie.json   (field "eventid": cowrie.*)
+    - HTTP pot /var/log/hpsoc-httppot/http.json         (field "hpsoc_sensor": httppot)
+    - nft scan /var/log/hpsoc-scan.json                 (field "hpsoc_sensor": nftscan,
+               written by rsyslog from the nftables "HPSOC-SCAN" kernel log prefix)
+  Every source carries the attacker address in the field "src_ip".
+
+  Levels: >= 10 are the ones responder.py (Phase 4) may act on.
+  The detection catalog (detections/catalog.toml) must list exactly these rule IDs;
+  tests/test_detections.py enforces that.
+-->
+<group name="hpsoc,honeypot,">
+
+  <!-- ===================== Cowrie SSH / Telnet ===================== -->
+  <rule id="100100" level="5">
+    <decoded_as>json</decoded_as>
+    <field name="eventid" type="pcre2">^cowrie\.login\.failed$</field>
+    <description>hpsoc: honeypot login failed ($(protocol)) user=$(username) from $(src_ip)</description>
+    <mitre><id>T1110.001</id></mitre>
+    <group>authentication_failed,cowrie,</group>
+  </rule>
+
+  <!-- Same source, same username, repeated: classic brute force. -->
+  <rule id="100101" level="10" frequency="8" timeframe="60">
+    <if_matched_sid>100100</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <same_field>username</same_field>
+    <description>hpsoc: brute force against the honeypot from $(src_ip) (user $(username))</description>
+    <mitre><id>T1110.001</id></mitre>
+    <group>authentication_failures,cowrie,</group>
+  </rule>
+
+  <!-- Same source, many different usernames: password spraying. -->
+  <rule id="100102" level="10" frequency="8" timeframe="120">
+    <if_matched_sid>100100</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <different_field>username</different_field>
+    <description>hpsoc: password spraying against the honeypot from $(src_ip)</description>
+    <mitre><id>T1110.003</id></mitre>
+    <group>authentication_failures,cowrie,</group>
+  </rule>
+
+  <rule id="100103" level="8">
+    <decoded_as>json</decoded_as>
+    <field name="eventid" type="pcre2">^cowrie\.login\.success$</field>
+    <description>hpsoc: honeypot login succeeded ($(protocol)) user=$(username) from $(src_ip)</description>
+    <mitre><id>T1078</id></mitre>
+    <group>authentication_success,cowrie,</group>
+  </rule>
+
+  <rule id="100104" level="12" timeframe="300">
+    <if_sid>100103</if_sid>
+    <if_matched_sid>100101</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>hpsoc: login succeeded after a brute force from $(src_ip)</description>
+    <mitre><id>T1110.001</id><id>T1078</id></mitre>
+    <group>authentication_success,cowrie,</group>
+  </rule>
+
+  <rule id="100105" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="eventid" type="pcre2">^cowrie\.command\.input$</field>
+    <description>hpsoc: command in honeypot session from $(src_ip): $(input)</description>
+    <mitre><id>T1059.004</id></mitre>
+    <group>cowrie,command,</group>
+  </rule>
+
+  <rule id="100106" level="10">
+    <if_sid>100105</if_sid>
+    <field name="input" type="pcre2">(?i)\b(wget|curl|tftp|ftpget)\b</field>
+    <description>hpsoc: tool download attempt in honeypot session from $(src_ip)</description>
+    <mitre><id>T1105</id></mitre>
+    <group>cowrie,command,</group>
+  </rule>
+
+  <rule id="100107" level="5">
+    <if_sid>100105</if_sid>
+    <field name="input" type="pcre2">(?i)(\buname\b|/proc/cpuinfo|\blscpu\b|/etc/os-release|\bnproc\b)</field>
+    <description>hpsoc: system discovery in honeypot session from $(src_ip)</description>
+    <mitre><id>T1082</id></mitre>
+    <group>cowrie,command,</group>
+  </rule>
+
+  <rule id="100108" level="12">
+    <if_sid>100105</if_sid>
+    <field name="input" type="pcre2">authorized_keys</field>
+    <description>hpsoc: SSH authorized_keys tampering in honeypot session from $(src_ip)</description>
+    <mitre><id>T1098.004</id></mitre>
+    <group>cowrie,command,persistence,</group>
+  </rule>
+
+  <rule id="100109" level="10">
+    <if_sid>100105</if_sid>
+    <field name="input" type="pcre2">(?i)(\bcrontab\b|/etc/cron|/var/spool/cron)</field>
+    <description>hpsoc: cron persistence attempt in honeypot session from $(src_ip)</description>
+    <mitre><id>T1053.003</id></mitre>
+    <group>cowrie,command,persistence,</group>
+  </rule>
+
+  <rule id="100110" level="10">
+    <if_sid>100105</if_sid>
+    <field name="input" type="pcre2">(?i)(\bhistory\s+-c\b|unset\s+HISTFILE|HISTFILE=/dev/null|\.bash_history)</field>
+    <description>hpsoc: shell history clearing in honeypot session from $(src_ip)</description>
+    <mitre><id>T1070.003</id></mitre>
+    <group>cowrie,command,defense_evasion,</group>
+  </rule>
+
+  <rule id="100111" level="12">
+    <if_sid>100105</if_sid>
+    <field name="input" type="pcre2">(?i)(xmrig|minerd|cpuminer|stratum\+tcp://)</field>
+    <description>hpsoc: cryptominer indicator in honeypot session from $(src_ip)</description>
+    <mitre><id>T1496</id></mitre>
+    <group>cowrie,command,impact,</group>
+  </rule>
+
+  <!-- ===================== nftables scan log ===================== -->
+  <rule id="100119" level="2">
+    <decoded_as>json</decoded_as>
+    <field name="hpsoc_sensor" type="pcre2">^nftscan$</field>
+    <description>hpsoc: dropped connection attempt to honeypot port $(dst_port) from $(src_ip)</description>
+    <group>firewall_drop,nftscan,</group>
+  </rule>
+
+  <rule id="100120" level="10" frequency="20" timeframe="20">
+    <if_matched_sid>100119</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>hpsoc: connection scan burst against the honeypot from $(src_ip)</description>
+    <mitre><id>T1046</id></mitre>
+    <group>recon,nftscan,</group>
+  </rule>
+
+  <!-- ===================== HTTP honeypot ===================== -->
+  <rule id="100200" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="hpsoc_sensor" type="pcre2">^httppot$</field>
+    <description>hpsoc: HTTP request to honeypot from $(src_ip): $(method) $(url)</description>
+    <group>web,httppot,</group>
+  </rule>
+
+  <rule id="100201" level="5">
+    <if_sid>100200</if_sid>
+    <field name="method" type="pcre2">^POST$</field>
+    <field name="path" type="pcre2">^/(admin/login|wp-login\.php|login)$</field>
+    <description>hpsoc: admin login attempt on HTTP honeypot from $(src_ip)</description>
+    <mitre><id>T1110.001</id></mitre>
+    <group>web,httppot,authentication_failed,</group>
+  </rule>
+
+  <rule id="100202" level="10" frequency="6" timeframe="60">
+    <if_matched_sid>100201</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>hpsoc: admin login brute force on HTTP honeypot from $(src_ip)</description>
+    <mitre><id>T1110.001</id></mitre>
+    <group>web,httppot,authentication_failures,</group>
+  </rule>
+
+  <rule id="100203" level="10">
+    <if_sid>100200</if_sid>
+    <field name="inspect" type="pcre2">(?i)(\.\./|\.\.\\|/etc/passwd|/etc/shadow)</field>
+    <description>hpsoc: path traversal / LFI attempt on HTTP honeypot from $(src_ip)</description>
+    <mitre><id>T1190</id></mitre>
+    <group>web,httppot,attack,</group>
+  </rule>
+
+  <rule id="100204" level="8">
+    <if_sid>100200</if_sid>
+    <field name="path" type="pcre2">(?i)(/\.env$|/\.git/|/\.aws/|/\.ssh/|\.bak$|/wp-config\.php)</field>
+    <description>hpsoc: secret-file probing on HTTP honeypot from $(src_ip): $(path)</description>
+    <mitre><id>T1595.003</id></mitre>
+    <group>web,httppot,recon,</group>
+  </rule>
+
+  <rule id="100205" level="10">
+    <if_sid>100200</if_sid>
+    <field name="inspect" type="pcre2">(\(\)\s*\{\s*:\s*;\s*\}|[;|`]\s*(id|whoami|uname|cat|wget|curl)\b|\$\((id|whoami|uname)\))</field>
+    <description>hpsoc: command injection / Shellshock pattern on HTTP honeypot from $(src_ip)</description>
+    <mitre><id>T1190</id></mitre>
+    <group>web,httppot,attack,</group>
+  </rule>
+
+  <rule id="100206" level="10">
+    <if_sid>100200</if_sid>
+    <field name="inspect" type="pcre2">(?i)('\s*or\s+'?1'?\s*=\s*'?1|union\s+(all\s+)?select|sleep\s*\(\s*\d+\s*\))</field>
+    <description>hpsoc: SQL injection pattern on HTTP honeypot from $(src_ip)</description>
+    <mitre><id>T1190</id></mitre>
+    <group>web,httppot,attack,</group>
+  </rule>
+
+  <rule id="100207" level="12">
+    <if_sid>100200</if_sid>
+    <field name="inspect" type="pcre2">(?i)\$\{\s*jndi\s*:</field>
+    <description>hpsoc: Log4Shell-style JNDI lookup string on HTTP honeypot from $(src_ip)</description>
+    <mitre><id>T1190</id></mitre>
+    <group>web,httppot,attack,</group>
+  </rule>
+
+  <rule id="100208" level="6">
+    <if_sid>100200</if_sid>
+    <field name="ua" type="pcre2">(?i)(sqlmap|nikto|nmap|masscan|zgrab|gobuster|dirbuster|wpscan|nuclei)</field>
+    <description>hpsoc: scanner User-Agent on HTTP honeypot from $(src_ip)</description>
+    <mitre><id>T1595.002</id></mitre>
+    <group>web,httppot,recon,</group>
+  </rule>
+
+</group>
